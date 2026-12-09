@@ -16,8 +16,13 @@ import (
 // Windows has no setsid, and a process without a console receives no signals, so
 // the three daemon primitives are built out of different pieces:
 //
-//   - detach: DETACHED_PROCESS means the child inherits NO console, so closing the
-//     terminal (or Ctrl+C in it) cannot take it down. CREATE_BREAKAWAY_FROM_JOB
+//   - detach: CREATE_NO_WINDOW gives the child a NEW console that has no window, so
+//     it shares nothing with the terminal: closing the terminal (or Ctrl+C in it)
+//     cannot take it down. It is not DETACHED_PROCESS (no console at all) on
+//     purpose: a process without a console makes Windows open a fresh, visible
+//     console window for EVERY console program it starts later (git, a shell tool,
+//     an MCP server), so the desktop flashes; children of a windowless console
+//     inherit that console and stay invisible. CREATE_BREAKAWAY_FROM_JOB
 //     additionally escapes a job object the terminal host put us in (Windows
 //     Terminal and some CI runners kill the whole job when the window closes). A
 //     job that forbids breakaway refuses that flag with ERROR_ACCESS_DENIED, and
@@ -25,8 +30,8 @@ import (
 //   - liveness: OpenProcess + GetExitCodeProcess (PIDAlive). No image-name check:
 //     a reused pid is caught by the stop path, which refuses to guess (below).
 //   - stop: a NAMED EVENT, not a console control event. GenerateConsoleCtrlEvent
-//     only reaches processes that share the caller's console, and a detached
-//     process has none, so stop sets Global\gokit-stop-<pid> and the target's
+//     only reaches processes that share the caller's console, and the daemon has
+//     its own, so stop sets Global\gokit-stop-<pid> and the target's
 //     WaitForSingleObject goroutine turns that into a SIGTERM on its own signal
 //     channel (NotifyStop). The event also makes stopping SAFE: the event's
 //     existence proves the target is the very process this build started (a reused
@@ -54,7 +59,7 @@ const noConsoleSession = 0xFFFFFFFF
 
 // detachFlags are on every attempt; CREATE_BREAKAWAY_FROM_JOB is added on the
 // first attempt only (see startDetached).
-const detachFlags = windows.DETACHED_PROCESS | windows.CREATE_NEW_PROCESS_GROUP
+const detachFlags = windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP
 
 func stopEventName(pid int) string   { return fmt.Sprintf("%s%d", stopEventPrefix, pid) }
 func reloadEventName(pid int) string { return fmt.Sprintf("%s%d", reloadEventPrefix, pid) }

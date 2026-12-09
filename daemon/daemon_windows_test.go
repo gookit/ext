@@ -153,3 +153,52 @@ func TestTerminateMissingTargetReportsHint(t *testing.T) {
 		t.Fatalf("error must carry the manual-stop hint, got: %v", err)
 	}
 }
+
+// TestStartDetachedHasAHiddenConsole pins why the daemon starts with
+// CREATE_NO_WINDOW: it must own a console (a process without one makes Windows open
+// a visible window for every console program it starts) whose window is not shown.
+func TestStartDetachedHasAHiddenConsole(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	probe := filepath.Join(dir, "probe.txt")
+	child, err := StartDetached(self, []string{"-test.run=^TestConsoleProbeHelper$"},
+		append(os.Environ(), "GOKIT_CONSOLE_PROBE="+probe), filepath.Join(dir, "out.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err != nil {
+		t.Fatalf("probe child: %v", err)
+	}
+	got, err := os.ReadFile(probe)
+	if err != nil {
+		t.Fatalf("probe result: %v", err)
+	}
+	if string(got) != "console=1 visible=0" {
+		t.Fatalf("detached child must own a hidden console, got %q", got)
+	}
+}
+
+// TestConsoleProbeHelper runs inside the child of TestStartDetachedHasAHiddenConsole
+// and records whether it has a console and whether that console's window is visible.
+func TestConsoleProbeHelper(t *testing.T) {
+	probe := os.Getenv("GOKIT_CONSOLE_PROBE")
+	if probe == "" {
+		return
+	}
+	console, visible := 0, 0
+	if cp, err := windows.GetConsoleCP(); err == nil && cp != 0 {
+		console = 1
+	}
+	hwnd, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow").Call()
+	if hwnd != 0 {
+		if v, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("IsWindowVisible").Call(hwnd); v != 0 {
+			visible = 1
+		}
+	}
+	if err := os.WriteFile(probe, []byte(fmt.Sprintf("console=%d visible=%d", console, visible)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
