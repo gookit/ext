@@ -182,11 +182,12 @@ func (c *Cache) MSet(items map[string]any, ttl time.Duration) {
 	}
 }
 
-// Has checks if an item exists in the cache.
+// Has reports whether the key exists and has not expired.
 func (c *Cache) Has(key string) bool {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return c.items[key] != nil
+	item := c.items[key]
+	return item != nil && !item.isExpired()
 }
 
 // Keys Get a list of all valid keys in the current cache

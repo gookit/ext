@@ -76,6 +76,7 @@ func TestCache_Expiration(t *testing.T) {
 
 	// Wait for expiration
 	time.Sleep(150 * time.Millisecond)
+	assert.False(t, c.Has("short"))
 	_, found = c.Get("short")
 	assert.False(t, found)
 }
